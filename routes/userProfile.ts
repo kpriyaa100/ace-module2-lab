@@ -21,6 +21,70 @@ function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
 
+function safeEval (code: string): string {
+  if (!code) {
+    throw new Error('Code is empty')
+  }
+  const trimmed = code.trim()
+
+  // Case 1: Simple mathematical expression
+  // Match only digits, whitespace, and basic arithmetic operators: +, -, *, /, %, (, ), .
+  if (/^[0-9+\-*/%()\s.]+$/.test(trimmed)) {
+    try {
+      // eslint-disable-next-line no-eval
+      const result = eval(trimmed)
+      return String(result)
+    } catch {
+      throw new Error('Invalid math expression')
+    }
+  }
+
+  // Case 2: String literals
+  // Single-quoted:
+  if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    const inner = trimmed.slice(1, -1)
+    if (/^[^'\\]*(?:\\.[^'\\]*)*$/.test(inner)) {
+      try {
+        // eslint-disable-next-line no-eval
+        const result = eval(trimmed)
+        return String(result)
+      } catch {
+        throw new Error('Invalid single-quoted string')
+      }
+    }
+  }
+
+  // Double-quoted:
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    const inner = trimmed.slice(1, -1)
+    if (/^[^"\\]*(?:\\.[^"\\]*)*$/.test(inner)) {
+      try {
+        // eslint-disable-next-line no-eval
+        const result = eval(trimmed)
+        return String(result)
+      } catch {
+        throw new Error('Invalid double-quoted string')
+      }
+    }
+  }
+
+  // Backticks (template literals) - template literals can have interpolation ${...}, so we must disallow "${"
+  if (trimmed.startsWith('`') && trimmed.endsWith('`')) {
+    const inner = trimmed.slice(1, -1)
+    if (!inner.includes('${') && /^[^`\\]*(?:\\.[^`\\]*)*$/.test(inner)) {
+      try {
+        // eslint-disable-next-line no-eval
+        const result = eval(trimmed)
+        return String(result)
+      } catch {
+        throw new Error('Invalid template literal')
+      }
+    }
+  }
+
+  throw new Error('Unsafe evaluation blocked')
+}
+
 export function getUserProfile () {
   return async (req: Request, res: Response, next: NextFunction) => {
     let template: string
@@ -58,12 +122,12 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        username = safeEval(code)
       } catch (err) {
-        username = '\\' + username
+        username = '\\\\' + username
       }
     } else {
-      username = '\\' + username
+      username = '\\\\' + username
     }
 
     const themeKey = config.get<string>('application.theme') as keyof typeof themes
